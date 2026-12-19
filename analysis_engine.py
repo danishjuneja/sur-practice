@@ -10,6 +10,7 @@ import librosa
 import numpy as np
 from scipy.io import wavfile
 from scipy.spatial.distance import cdist
+from rhythm import eligible_intervals, relative_rhythm
 
 SR = 16000
 HOP = 320
@@ -235,24 +236,10 @@ def align(reference, take, shift, start, end, *, choice=None, probe=None):
         tmove = np.nanmedian(take_window[-5:]) - np.nanmedian(take_window[:5])
         if abs(rmove) >= 1.5 and abs(tmove) < abs(rmove) * .45:
             findings.append(evidence("transition", i, j, direction="up" if rmove > 0 else "down"))
-    # Compare spacing between distinct vocal entries against the singer's own
-    # prevailing pace. Sparse landmarks provide no basis for a rhythm cue.
-    entries = np.flatnonzero(np.diff(tv) >= 7) + 1
-    starts = np.r_[0, tv[entries] - lo]
-    if len(starts) >= 4:
-        ref_starts = matched[starts]
-        ref_entries = np.r_[rv[0], rv[1:][np.diff(rv) >= 7]]
-        nearest = np.array([ref_entries[np.argmin(abs(ref_entries - v))] for v in ref_starts])
-        spacing = np.diff(nearest)
-        reliable = (abs(nearest-ref_starts) <= 5)
-        ok = reliable[:-1] & reliable[1:] & (spacing >= 15)
-        if ok.sum() >= 3:
-            ratios = np.diff(starts)[ok] / spacing[ok]
-            typical = np.median(ratios)
-            for pos, ratio in zip(np.flatnonzero(ok), ratios):
-                if abs(np.log(ratio/typical)) > np.log(1.7):
-                    findings.append(evidence("rhythm", starts[pos], starts[pos+1],
-                                             spacing="wider" if ratio > typical else "closer"))
+    intervals = eligible_intervals(target, take[sample_idx], matched)
+    if intervals is not None:
+        for first, last, spacing in relative_rhythm(intervals):
+            findings.append(evidence("rhythm", first, last, spacing=spacing))
     findings.sort(key=lambda f: (-abs(f.get("cents", 0)), f["start"]))
     distinct = []
     for item in findings:
