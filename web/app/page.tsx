@@ -136,7 +136,7 @@ export default function Studio() {
     try {
       const item = await api<Attempt>("/api/songs/" + detail.song.id + "/attempts", body);
       setDetail({ ...detail, attempts: [item, ...detail.attempts.filter(prior => prior.id !== item.id)].slice(0, 50) });
-      resetTake();
+      if (!candidate) resetTake();
       setPassage(nextPassage(detail.song, item));
       setNotice("Take saved.");
     } catch (failure) {
@@ -217,7 +217,7 @@ export default function Studio() {
                   event.currentTarget.pause();
                   guideEnd.current = null;
                 }
-              }} onEnded={() => { guideEnd.current = null; }} />
+              }} onPause={() => { guideEnd.current = null; }} />
             <details className="settings">
               <summary>Passage and key settings <SummaryArrow /></summary>
               <div className="settings-grid">

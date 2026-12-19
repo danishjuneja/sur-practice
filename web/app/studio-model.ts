@@ -20,6 +20,7 @@ export function stamp(seconds: number) {
 }
 
 export function nextPassage(song: Song, item?: Attempt): Passage {
+  if (item?.cue.kind === "uncertain") return item.practice;
   return item?.cue.context ?? item?.practice ?? [0, song.duration];
 }
 

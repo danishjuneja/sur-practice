@@ -67,7 +67,7 @@ function showCue(item) {
     for (const candidate of item.report.candidates || []) {
       const play = document.createElement("button"), choose = document.createElement("button");
       play.textContent = "Listen at " + stamp(candidate.start);
-      play.onclick = () => { if (!busy) { range(candidate.start, candidate.end); playSection(); } };
+      play.onclick = () => { if (!busy) { playSection(candidate.start, candidate.end); } };
       choose.textContent = "Use this passage";
       choose.onclick = () => {
         if (busy) return;
@@ -133,14 +133,14 @@ async function refresh(preferred) {
 for (let k=-24;k<=24;k++) el("shift").add(new Option(k===0 ? "Same key" : (k>0 ? "+" : "") + k + " semitones",k));
 el("from").oninput = el("to").oninput = draw;
 el("whole").onclick = () => range(0,current.duration);
-async function playSection() {
-  const audio = el("guide"), start = +el("from").value, end = +el("to").value;
+async function playSection(start = +el("from").value, end = +el("to").value) {
+  const audio = el("guide");
   if (!(start>=0 && end>start && end<=current.duration+.01)) { setStatus("Choose a valid section first.");return; }
   audio.currentTime = start;
   audio.ontimeupdate = () => { if (audio.currentTime >= end) { audio.pause();audio.ontimeupdate=null; } };
   try { await audio.play(); } catch(e) { setStatus(e.message); }
 }
-el("sectionPlay").onclick = playSection;
+el("sectionPlay").onclick = () => playSection();
 el("focus").onclick = () => {
   range(...(shown.cue.context || shown.practice || [0,current.duration]));
   playSection();
