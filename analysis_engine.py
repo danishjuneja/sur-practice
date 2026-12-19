@@ -174,7 +174,7 @@ def align(reference, take, shift, start, end, *, choice=None, probe=None):
         bj = np.array([np.median(g) for g in np.split(path[:, 1], first[1:])])
         matched = np.rint(np.interp(sample_idx, lo + ai * stride, bj * stride)).astype(int)
         matched = matched.clip(0, len(target) - 1)
-        left, right = matched[0], matched[-1] + 1
+        left, right = int(matched[0]), int(matched[-1]) + 1
         span = (right - left) / len(sample_idx)
         if not .45 <= span <= 2.2:
             continue
@@ -212,8 +212,8 @@ def align(reference, take, shift, start, end, *, choice=None, probe=None):
         report["probe"] = probe_alignment(target, take[sample_idx], matched, probe)
     findings = []
     def evidence(kind, i, j, **details):
-        return dict(kind=kind, start=round(matched[i] * DT, 2),
-                    end=round((matched[j] + 1) * DT, 2), **details)
+        return dict(kind=kind, start=round(int(matched[i]) * DT, 2),
+                    end=round((int(matched[j]) + 1) * DT, 2), **details)
     for i in range(0, len(delta) - 19, 10):
         j = i + 19
         err = delta[i:j + 1]

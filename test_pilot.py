@@ -1,6 +1,6 @@
 """Regression checks for transposed takes, partial retries, and song history."""
 import io
-import os
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -75,28 +75,87 @@ class PilotTests(unittest.TestCase):
 
     def test_full_session(self):
         from app import app, db
+        from fastapi.testclient import TestClient
         with tempfile.TemporaryDirectory() as directory, patch("app.DATA", Path(directory)):
             with db() as conn:
                 conn.executescript("CREATE TABLE songs(id TEXT PRIMARY KEY,title TEXT,duration REAL,source TEXT); CREATE TABLE attempts(id TEXT PRIMARY KEY,song TEXT,result TEXT);")
-            client = app.test_client()
+            client = TestClient(app, base_url="http://localhost")
             notes = [62,64,69,67,65,72,64,62]
-            r = client.post("/api/songs", data={"audio":(recording(notes),"ref.wav"),"title":"Fixture"})
-            self.assertEqual(r.status_code,201,r.data)
-            song = r.json["id"]
+            self.assertEqual(client.get("/").status_code, 200)
+            self.assertEqual(client.get("/static/studio.js").status_code, 200)
+            r = client.post("/api/songs", data={"title": "Fixture"}, files={"audio": ("ref.wav", recording(notes))})
+            self.assertEqual(r.status_code, 201, r.text)
+            song = r.json()["id"]
             for attempt in ([62,64,71,67,65,72,64,62], notes):
-                r = client.post("/api/songs/"+song+"/attempts", data={"audio":(recording(attempt),"take.wav")})
-                self.assertEqual(r.status_code,201,r.data)
-                self.assertTrue(r.json["report"]["trusted"])
+                r = client.post(f"/api/songs/{song}/attempts", files={"audio": ("take.wav", recording(attempt))})
+                self.assertEqual(r.status_code, 201, r.text)
+                self.assertTrue(r.json()["report"]["trusted"])
                 if attempt != notes:
-                    self.assertEqual(r.json["cue"]["kind"],"pitch")
+                    self.assertEqual(r.json()["cue"]["kind"], "pitch")
                 else:
-                    self.assertEqual(r.json["cue"]["kind"],"clear")
-            self.assertIsNotNone(r.json["progress"])
-            saved = client.get("/api/songs/"+song).json
+                    self.assertEqual(r.json()["cue"]["kind"], "clear")
+            self.assertIsNotNone(r.json()["progress"])
+            saved = client.get(f"/api/songs/{song}").json()
             self.assertEqual(len(saved["attempts"]),2)
             self.assertEqual(saved["attempts"][0]["cue"]["kind"],"clear")
-            with client.get("/audio/"+song) as r:
-                self.assertEqual(r.status_code,200)
+            response = client.get(f"/audio/{song}")
+            self.assertEqual(response.status_code, 200)
+            part = client.get(f"/audio/{song}", headers={"Range": "bytes=0-3"})
+            self.assertEqual(part.status_code, 206)
+            self.assertEqual(part.content, b"RIFF")
+            self.assertEqual(part.headers["accept-ranges"], "bytes")
+
+    def test_candidate_retry_uses_saved_audio(self):
+        from app import app, db
+        from fastapi.testclient import TestClient
+
+        song, attempt = "a" * 32, "b" * 32
+        take = np.repeat([60., 64, 67, 65], 32)
+        ref = np.r_[take, np.full(40, np.nan), take]
+        duration = round(len(ref) * DT, 2)
+        candidates = align(ref, take, 0, 0, duration)["candidates"]
+        candidate = candidates[-1]
+        with tempfile.TemporaryDirectory() as directory, patch("app.DATA", Path(directory)):
+            root = Path(directory)
+            for asset, contour in ((song, ref), (attempt, take)):
+                (root / asset).mkdir()
+                np.save(root / asset / "pitch.npy", contour)
+            (root / attempt / "voice.wav").write_bytes(recording([60, 64, 67, 65]).getvalue())
+            with db() as conn:
+                conn.executescript("CREATE TABLE songs(id TEXT PRIMARY KEY,title TEXT,duration REAL,source TEXT); CREATE TABLE attempts(id TEXT PRIMARY KEY,song TEXT,result TEXT);")
+                conn.execute("INSERT INTO songs VALUES (?,?,?,?)", (song, "Fixture", duration, "solo"))
+                conn.execute("INSERT INTO attempts VALUES (?,?,?)", (attempt, song, json.dumps(dict(
+                    id=attempt, practice=[0, duration], shift=0, referenceSa=None, learnerSa=None,
+                    cue={}, report=dict(candidates=candidates)))))
+            form = dict(previousAttemptId=attempt, choiceStart=str(candidate["start"]), choiceEnd=str(candidate["end"]))
+            client = TestClient(app, base_url="http://localhost")
+            with patch("app.prepare") as prepare:
+                response = client.post(f"/api/songs/{song}/attempts", files={
+                    key: (None, value) for key, value in form.items()
+                })
+                self.assertEqual(response.status_code, 201, response.text)
+                prepare.assert_not_called()
+            result = response.json()
+            self.assertTrue(result["report"]["trusted"])
+            self.assertEqual(result["id"], attempt)
+            self.assertEqual(result["report"]["start"], candidate["start"])
+            self.assertEqual(len(client.get(f"/api/songs/{song}").json()["attempts"]), 1)
+            self.assertEqual(client.get(f"/audio/{result['id']}").content, (root / attempt / "voice.wav").read_bytes())
+
+    def test_streaming_upload_limit_and_origin(self):
+        from app import app
+        from fastapi.testclient import TestClient
+
+        client = TestClient(app, base_url="http://localhost")
+        with patch("app.MAX_UPLOAD", 64):
+            response = client.post("/api/songs", content=iter([b"-" * 65]), headers={
+                "Content-Type": "multipart/form-data; boundary=fixture",
+            })
+        self.assertEqual(response.status_code, 413, response.text)
+        self.assertIn("error", response.json())
+        response = client.post("/api/songs", headers={"Origin": "http://example.net"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(TestClient(app).get("/api/songs").status_code, 403)
 
 
 if __name__ == "__main__":
