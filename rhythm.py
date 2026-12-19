@@ -36,12 +36,13 @@ def eligible_intervals(reference, take, matched):
     mapped_entries = matched[take_entries]
     right = np.searchsorted(reference_entries, mapped_entries).clip(max=len(reference_entries) - 1)
     left = (right - 1).clip(min=0)
-    nearest = np.where(np.abs(mapped_entries - reference_entries[left]) <=
-                       np.abs(mapped_entries - reference_entries[right]),
-                       reference_entries[left], reference_entries[right])
+    nearest_index = np.where(np.abs(mapped_entries - reference_entries[left]) <=
+                             np.abs(mapped_entries - reference_entries[right]), left, right)
+    nearest = reference_entries[nearest_index]
     reliable = np.abs(nearest - mapped_entries) <= ENTRY_TOLERANCE_FRAMES
     spacing = np.diff(nearest)
-    usable = reliable[:-1] & reliable[1:] & (spacing >= MIN_SPACING_FRAMES)
+    adjacent = np.diff(nearest_index) == 1
+    usable = reliable[:-1] & reliable[1:] & adjacent & (spacing >= MIN_SPACING_FRAMES)
     if usable.sum() < MIN_INTERVALS:
         return None
     return tuple(EntryInterval(take_entries[i], take_entries[i + 1], spacing[i])

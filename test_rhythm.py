@@ -72,6 +72,13 @@ class RhythmTimingTests(unittest.TestCase):
                                    cue_time=1, beat_seconds=.5)
         self.assertEqual(findings, [{"kind": "displaced_entry", "beat": 1, "offset_seconds": .15}])
 
+    def test_free_tempo_does_not_treat_a_missing_entry_as_rushing(self):
+        reference = phrase([60, 64, 67, 65, 70, 62])
+        matched = np.r_[np.arange(84), np.arange(126, len(reference))]
+        intervals = eligible_intervals(reference, reference[matched], matched)
+        self.assertEqual(len(intervals), 3)
+        self.assertEqual(list(relative_rhythm(intervals)), [])
+
     def test_skipped_beat_is_interior_and_distinct_from_a_displaced_entry(self):
         findings = anchored_rhythm(range(5), {1: 1.5, 3: 2.5}, cue_time=1, beat_seconds=.5)
         self.assertEqual(findings, [{"kind": "skipped_beat", "beat": 2}])
