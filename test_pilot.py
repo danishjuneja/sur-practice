@@ -98,6 +98,14 @@ class PilotTests(unittest.TestCase):
             saved = client.get(f"/api/songs/{song}").json()
             self.assertEqual(len(saved["attempts"]),2)
             self.assertEqual(saved["attempts"][0]["cue"]["kind"],"clear")
+            # Reinterpreting the same audio in its correct key is not progress.
+            shifted = [n + 1 for n in notes]
+            for shift in ("0", "1"):
+                r = client.post(f"/api/songs/{song}/attempts", data={"shift": shift},
+                                files={"audio": ("take.wav", recording(shifted))})
+                self.assertEqual(r.status_code, 201, r.text)
+                self.assertIsNone(r.json()["progress"])
+                self.assertEqual(r.json()["cue"]["kind"], "pitch" if shift == "0" else "clear")
             response = client.get(f"/audio/{song}")
             self.assertEqual(response.status_code, 200)
             part = client.get(f"/audio/{song}", headers={"Range": "bytes=0-3"})

@@ -285,7 +285,8 @@ def save_attempt(song_id, form):
     else:
         start, end, shift, reference_sa, learner_sa = attempt_settings(form, song)
 
-    history = [prior["cue"]] if prior else []
+    # Changing the comparison key starts a new baseline, never a claim of progress.
+    history = [prior["cue"]] if prior and abs(prior["shift"] - shift) < .1 else []
     probe = history[0].get("goal") if history else None
     folder_context = contextlib.nullcontext(DATA / attempt_id) if attempt_id else asset_folder()
     with folder_context as folder:

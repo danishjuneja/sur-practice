@@ -61,6 +61,15 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(unfamiliar["status"], "unmatched")
         self.assertEqual(unusable["status"], "unusable")
 
+    def test_same_performance_cannot_resolve_its_own_finding(self):
+        reference = contour([60, 64, 67, 65, 70, 62])
+        take = contour([60, 64, 67, 65, 70, 62], 38)
+        take[79:91] -= .8
+        end = len(reference) * DT
+        goal = align(reference, take, 0, 0, end)["findings"][0]
+        retry = align(reference, take, 0, 0, end, probe=goal)
+        self.assertEqual(retry["probe"]["median_cents"], abs(goal["cents"]))
+
     def test_probe_measures_pitch_and_transition_on_comparable_passage(self):
         reference = contour([60, 64, 67, 65, 70, 62])
         end = len(reference) * DT

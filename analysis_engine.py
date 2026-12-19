@@ -259,5 +259,17 @@ def align(reference, take, shift, start, end, *, choice=None, probe=None):
         if any(x["kind"] == item["kind"] and abs(x["start"] - item["start"]) < 0.65 for x in distinct):
             continue
         distinct.append(item)
+    # A mapped reference interval may include extra frames at either end
+    # of a DTW plateau. Prefer a repeated local finding over a wider median.
+    if report["probe"]:
+        for item in findings:
+            overlap = min(item["end"], probe["end"]) - max(item["start"], probe["start"])
+            if item["kind"] != probe["kind"] or overlap < .5 * (probe["end"] - probe["start"]):
+                continue
+            if item["kind"] == "pitch":
+                report["probe"].update(median_cents=abs(item["cents"]), signed_cents=item["cents"])
+            else:
+                report["probe"]["movement_ok"] = False
+            break
     report["findings"] = distinct[:8]
     return report
