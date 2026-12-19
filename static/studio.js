@@ -61,6 +61,25 @@ function showCue(item) {
   el("feedback").hidden = !item;
   el("historyAudio").pause(); el("historyAudio").hidden = true;
   if (!item) return;
+  const choices = el("choices");
+  choices.replaceChildren();
+  if (item === history[0]) {
+    for (const candidate of item.report.candidates || []) {
+      const play = document.createElement("button"), choose = document.createElement("button");
+      play.textContent = "Listen at " + stamp(candidate.start);
+      play.onclick = () => { if (!busy) { range(candidate.start, candidate.end); playSection(); } };
+      choose.textContent = "Use this passage";
+      choose.onclick = () => {
+        if (busy) return;
+        const data = new FormData();
+        data.set("previousAttemptId", item.id);
+        data.set("choiceStart", candidate.start);
+        data.set("choiceEnd", candidate.end);
+        submitTake(data);
+      };
+      choices.append(play, choose);
+    }
+  }
   el("cueTitle").textContent = item.cue.title;
   el("cueDetail").textContent = item.cue.detail;
   el("progress").textContent = item.progress || "";
@@ -168,12 +187,18 @@ el("compare").onclick = async () => {
   if (!pending || busy) return;
   const data = new FormData();
   data.set("audio",pending);data.set("start",el("from").value);data.set("end",el("to").value);
-  data.set("shift",el("shift").value);data.set("agents",el("agents").checked ? "on" : "off");
+  data.set("shift",el("shift").value);
   data.set("referenceSa",el("refSa").value);data.set("learnerSa",el("userSa").value);
+  submitTake(data);
+};
+async function submitTake(data) {
+  data.set("agents",el("agents").checked ? "on" : "off");
   lock(true);setStatus("Listening to your take and preparing feedback…");
   try {
     const item = await api("/api/songs/"+current.id+"/attempts",{method:"POST",body:data});
-    history.unshift(item);setTake(null);el("takeFile").value="";renderHistory();setStatus("Take saved.");
+    if (data.has("previousAttemptId")) history[0] = item;
+    else { history.unshift(item);setTake(null);el("takeFile").value=""; }
+    renderHistory();setStatus("Take saved.");
     range(...nextRange(item));
     el("feedback").scrollIntoView({behavior:"smooth",block:"nearest"});
   } catch(e) { setStatus(e.message); } finally { lock(false); }
