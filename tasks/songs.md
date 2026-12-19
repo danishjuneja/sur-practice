@@ -16,3 +16,5 @@ Use original isolated lead vocals as separate reference tracks. Preserve timing,
 | 10 | Raina Beeti Jaye | Amar Prem | Lata Mangeshkar | Abstention on uncertain ornaments |
 
 Use the first three for the initial pass. Evaluate reference excerpts, tempo changes and repeat selection separately from teacher-reviewed learner attempts. An excerpt matched to its own source only tests retrieval.
+
+Run `python check_retrieval.py` to check all prepared references without saving any takes. It searches the entire song for five-second excerpts at their original pace and with 35% more time. Each result counts a hit when both voiced boundaries fall within half a second of the original, including any repeat choices. Sparse windows are skipped. These are synthetic contour checks, separate from recording quality or teaching effectiveness.
