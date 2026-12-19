@@ -1,14 +1,14 @@
-﻿# Sur practice · Day 1 work queue
+# Sur practice · Day 1 work queue
 
-Local pilot in progress. See [the plan](plan.md) for the design.
+Local pilot built. Next checkpoint requires singer review and a second film song. See [the plan](plan.md) for the design.
 
 ## First milestone
 
 - [x] **1. Establish a baseline.** See [baseline](baseline.md) for the synthetic second melody and remaining live checks. Capture expected outcomes for a correct short take, an off-pitch take, a repeated phrase, and a longer slower take. **Verify:** Record the current results on the existing reference and a second song without custom setup. Run the existing Python suite.
-- [ ] **1b. Move to FastAPI.** Preserve saved sessions and audio seeking. Bound CPU work and time the analysis stages.
-- [ ] **2. Locate the passage and handle uncertainty.** Use melody plus pause and phrasing evidence, with the prior practice region as a hint. **Verify:** Two plausible repeats give a choice, a longer take can match past the selected region, and clear off-pitch audio gets different guidance from unusable audio. Depends on 1.
-- [ ] **3. Port the practice screen to Next.js.** Use one active cue, **Record again**, and collapsed history. **Verify:** Existing audio and history load, upload and microphone takes work, replay seeks within a passage, and refresh restores the song. Keep the current studio usable until these checks pass. Depends on 2 for the new matching states.
-- [ ] **4. Track one goal across retries.** Give the orchestrator responsibility for reassessment, changing the drill, and expanding context. **Verify:** Comparable improvement advances the exercise. A different passage or unreliable take gives the learner a way to retry. A stalled goal receives a different drill. Depends on 2–3.
+- [x] **1b. Move to FastAPI.** Preserve saved sessions and audio seeking. Bound CPU work and time the analysis stages.
+- [x] **2. Locate the passage and handle uncertainty.** Use melody plus pause and phrasing evidence, with the prior practice region as a hint. **Verify:** Two plausible repeats give a choice, a longer take can match past the selected region, and clear off-pitch audio gets different guidance from unusable audio. Depends on 1.
+- [x] **3. Port the practice screen to Next.js.** Use one active cue, **Record again**, and collapsed history. **Verify:** Existing audio and history load, upload and microphone takes work, replay seeks within a passage, and refresh restores the song. Keep the current studio usable until these checks pass. Depends on 2 for the new matching states.
+- [x] **4. Track one goal across retries.** Give the orchestrator responsibility for reassessment, changing the drill, and expanding context. **Verify:** Comparable improvement advances the exercise. A different passage or unreliable take gives the learner a way to retry. A stalled goal receives a different drill. Depends on 2–3.
 - [ ] **Pilot checkpoint.** With two songs, run a first take, a short retry, a longer rendition, and a return visit. Review feedback against a singer’s judgment and agree on what to refine before expanding the toolset. This checkpoint tests melody and phrasing. The three-signal matcher also requires task 5 to qualify sung words.
 
 ## Follow-up experiments
@@ -21,4 +21,3 @@ Local pilot in progress. See [the plan](plan.md) for the design.
 ## Architecture docs follow-up
 
 - [ ] After the architecture changes, keep a docs refresh pending until the user asks for it. Update `README.md` and `docs/architecture.excalidraw` together, then re-export `docs/architecture.svg`.
-
