@@ -1,4 +1,4 @@
-"""Two bounded local agents; models may select only from measured findings and drills."""
+"""One song lesson at a time. Only exercise selection may use a model."""
 import json
 import os
 import urllib.request
@@ -14,55 +14,98 @@ def choose(role, context, count):
                             dict(role="user", content=json.dumps(context))])
     request = urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(prompt).encode(),
                                      {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=150) as res:
+    with urllib.request.urlopen(request, timeout=2) as res:
         index = json.loads(json.load(res)["message"]["content"])["choice"]
     if type(index) is not int or not 0 <= index < count:
         raise ValueError("Unusable model choice")
     return index
 
 
-def coach(report, history, use_model):
-    findings = report["findings"]
-    base = dict(start=report["start"], end=report["end"], mode="Analysis rules")
+DRILLS = {
+    "pitch": [
+        "Listen to the marked note. Hum it once, then sing the words into that note.",
+        "Pause just before the marked note. Echo it on an open vowel, then add the previous word.",
+    ],
+    "transition": [
+        "Hum the move between the two notes, then sing it with the words.",
+        "Sing the two ends separately. Now connect them in one breath.",
+    ],
+    "rhythm": [
+        "Tap your own pulse through the line. Listen for where the next phrase comes in.",
+        "Speak the words in time with the reference, then sing them at your own pace.",
+    ],
+}
+
+
+def evaluate(goal, report):
+    """Assess only the target, even if the new take covers a longer phrase."""
     if not report["trusted"] or report["ambiguous"]:
-        return dict(**base, kind="uncertain", title="Choose a shorter passage",
-                    detail="The match is uncertain. Select the section you sang, listen to it once, and retry.")
-    if not findings:
-        return dict(**base, kind="clear", title="Sing on through the phrase",
-                    detail="The melody checks found no clear correction here. Keep your own tempo and connect this passage to the surrounding line.")
-    recent = [dict(kind=h["kind"], start=h["start"], detail=h["detail"]) for h in history[:3]]
-    idx, model_ok = 0, False
-    if use_model:
-        try:
-            idx = choose("As the diagnostic agent, pick the most useful measured finding to address. Prefer a clear recurring pitch issue over pacing.",
-                         dict(findings=findings, recent=recent), len(findings))
-            model_ok = True
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-    item = findings[idx]
-    kind = item["kind"]
-    if kind == "pitch":
-        side = "above" if item["cents"] > 0 else "below"
-        title = f"Check the pitch landing · {abs(item['cents'])} cents {side}"
-        drills = ["Listen to the marked passage. Hum its landing pitch, then sing the words into that pitch.",
-                  "Play the passage, pause on the ending, then echo it once on a single vowel."]
-    elif kind == "transition":
-        title = f"Trace the {item['direction']}ward movement"
-        drills = ["Listen for the change between the first and last pitch. Hum the movement, then add the words.",
-                  "Sing the two ends of the movement separately, then connect them in one breath."]
+        return "unknown"
+    probe = report.get("probe")
+    if not probe or probe["coverage"] < .75:
+        return "unknown"
+    if goal["kind"] == "transition":
+        if probe.get("movement_ok") is None:
+            return "unknown"
+        return "resolved" if probe["movement_ok"] else "retry"
+    error = probe["median_cents"]
+    if error < 55:
+        return "resolved"
+    return "closer" if error <= goal["error"] - 15 else "retry"
+
+
+def coach(report, history, use_model):
+    previous = history[0].get("goal") if history else None
+    cue = dict(start=report["start"], end=report["end"], mode="Analysis rules", goal=previous)
+    if not report["trusted"] or report["ambiguous"]:
+        title, detail = {
+            "unusable": ("Try a clearer recording", "Move closer to the microphone and sing the line again."),
+            "ambiguous": ("Which repeat did you sing?", "Listen to the matches and choose your line."),
+        }.get(report.get("status"), ("I couldn't place this line", "Listen to the reference and try adding a few words on either side."))
+        return dict(cue, kind="uncertain", title=title, detail=detail)
+
+    if previous:
+        cue.update(start=previous["start"], end=previous["end"])
+        outcome = evaluate(previous, report)
+        if outcome == "unknown":
+            return dict(cue, kind="retry", title="Include the marked part",
+                        detail="I couldn't check the last exercise. Sing through the marked part with a little of the line on either side.")
+        if outcome == "resolved":
+            return dict(cue, kind="clear", goal=None, title="Connect it to the next phrase",
+                        detail="That part came through. Sing the longer line at your own pace.",
+                        progress="You reached the note." if previous["kind"] == "pitch" else "You made the move between notes.")
+        item = previous["finding"]
+        if outcome == "closer":
+            cue["progress"] = "You're closer to the note. Keep that movement."
+    elif report["findings"]:
+        item = min(report["findings"], key=lambda f: ("pitch", "transition", "rhythm").index(f["kind"]))
     else:
-        title = "Listen to the spacing between entries"
-        drills = [f"These two entries are {item['spacing']} apart relative to the rest of your take. Listen to their spacing in the line, then sing it at your own pace.",
-                  "Tap your own pulse through the line. Listen for where the next entry falls within it."]
-    last = history[0] if history else {}
-    recurring = last.get("kind") == kind and abs(last.get("start", -1000) - item["start"]) < 1.5
-    drill = int(recurring and last.get("detail") == drills[0])
-    if model_ok:
+        return dict(cue, kind="clear", title="Sing on through the phrase",
+                    detail="Keep your own tempo and connect this passage to the surrounding line.")
+
+    kind = item["kind"]
+    drills = DRILLS[kind]
+    drill = 0
+    if previous:
+        drill = previous["drill"] if outcome == "closer" else 1 - previous["drill"]
+    elif use_model:
         try:
-            drill = choose("As the singing teacher choose the next exercise. If a learner has repeated a problem, prefer a different exercise.",
-                           dict(finding=item, previous=recent, exercises=drills), len(drills))
-            base["mode"] = "Local diagnostic + teacher · " + MODEL
-        except (OSError, ValueError, KeyError, TypeError):
-            base["mode"] = "Local diagnosis · rule-based exercise"
-    base.update(start=item["start"], end=item["end"], kind=kind, title=title, detail=drills[drill])
-    return base
+            drill = choose("Choose one singing exercise for this measured finding.",
+                           dict(finding=item, exercises=drills), len(drills))
+            cue["mode"] = "Local teacher · " + MODEL
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            pass
+    if kind == "pitch":
+        # Direction from the latest take may have flipped across the target.
+        signed = item["cents"] if not previous else report["probe"].get("signed_cents")
+        title = "Match the marked note" if signed is None else (
+            "Land a little lower" if signed > 0 else "Land a little higher")
+    elif kind == "transition":
+        title = "Follow the rise" if item["direction"] == "up" else "Follow the fall"
+    else:
+        title = "Listen to the spacing between phrases"
+    if kind != "rhythm":
+        cue["goal"] = dict(kind=kind, start=item["start"], end=item["end"], finding=item,
+                           drill=drill, error=report["probe"]["median_cents"] if previous and kind == "pitch"
+                           else abs(item.get("cents", 0)))
+    return dict(cue, start=item["start"], end=item["end"], kind=kind, title=title, detail=drills[drill])
