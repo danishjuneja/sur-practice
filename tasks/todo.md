@@ -1,6 +1,6 @@
 # Sur practice · Day 1 work queue
 
-Local pilot built. Next checkpoint requires singer review and a second film song. See [the plan](plan.md) for the design.
+Local pilot built. Next checkpoint requires singer review and a second film song. See [the plan](plan.md) and [ten-song recording list](songs.md).
 
 ## First milestone
 
@@ -13,10 +13,10 @@ Local pilot built. Next checkpoint requires singer review and a second film song
 
 ## Follow-up experiments
 
-- [ ] **5. Research Hindi lyrics and word matching.** Compare transcription and known-lyrics alignment on labeled clips. **Verify:** Report section ranking, false word corrections, and abstentions on held-out takes. Add word-assisted matching or lyric correction only after the corresponding evaluation. Depends on 1.
-- [ ] **6. Establish beat analysis eligibility.** Use matched musical coverage, landmark quality, and timing reference. **Verify:** A take with insufficient musical coverage or an uncertain match skips the beat tool. A sufficiently covered passage with usable timing reaches it. Depends on 2.
-- [ ] **7. Prototype eligible beat feedback.** Measure relative rhythm and anchored entry timing where the evidence supports each. **Verify:** Slower uniform tempo is accepted, and deliberate skipped beats and displaced entries are tested separately. Depends on 6.
-- [ ] **8. Try Hindi and spoken cues.** Compare English text, Hindi text, and optional playback of the same cue. **Verify:** The learner can understand and act on the next step and can replay the cue. Depends on 4.
+- [ ] **5. Research Hindi lyrics and word matching.** [Research and the offline scorer](lyrics.md) are ready. Compare transcription and known-lyrics alignment on labeled clips. **Verify:** Report section ranking, false word corrections, and abstentions on held-out takes. Add word-assisted matching or lyric correction only after the corresponding evaluation. Depends on 1.
+- [x] **6. Establish beat analysis eligibility.** Use matched musical coverage, landmark quality, and timing reference. **Verify:** A take with insufficient musical coverage or an uncertain match skips the beat tool. A sufficiently covered passage with usable timing reaches it. Depends on 2.
+- [x] **7. Prototype eligible beat feedback.** Relative spacing is live for eligible passages. Anchored entry timing is an offline prototype using a supplied count-in and annotated entries. **Verify:** Slower uniform tempo is accepted, and deliberate skipped beats and displaced entries are tested separately. Depends on 6.
+- [ ] **8. Try Hindi and spoken cues.** English and Hindi text and optional on-device playback are implemented. Compare comprehension with the singer. Earlier cues without translation IDs stay in English. **Verify:** The learner can understand and act on the next step and can replay the cue. Depends on 4.
 
 ## Architecture docs follow-up
 
