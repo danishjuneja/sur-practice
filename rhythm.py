@@ -55,3 +55,33 @@ def relative_rhythm(intervals):
     for item, ratio in zip(intervals, ratios):
         if abs(np.log(ratio / typical)) > np.log(OUTLIER_FACTOR):
             yield item.take_start, item.take_end, "wider" if ratio > typical else "closer"
+
+
+def anchored_rhythm(expected_beats, observed_entries, *, cue_time, beat_seconds):
+    """Compare trusted, annotated entry matches against a recorded count-in or cue.
+
+    Expected beats are offsets from the cue, and observed entries map those
+    offsets to seconds on the same recording clock as the cue. Include only
+    expected vocal entries in a continuously observed portion of the take.
+    This offline prototype assumes the caller has matched the entry identities.
+    """
+    if cue_time is None or beat_seconds is None:
+        return []
+    if not np.isfinite(cue_time) or not np.isfinite(beat_seconds) or beat_seconds <= 0:
+        raise ValueError("Provide a finite cue time and a positive beat duration.")
+
+    expected = sorted(set(expected_beats))
+    observed = [beat for beat in expected if beat in observed_entries]
+    if not observed:
+        return []
+
+    findings = []
+    for beat in expected:
+        if beat not in observed_entries:
+            if observed[0] < beat < observed[-1]:
+                findings.append(dict(kind="skipped_beat", beat=beat))
+            continue
+        offset = observed_entries[beat] - (cue_time + beat * beat_seconds)
+        if abs(offset) > beat_seconds * .25:
+            findings.append(dict(kind="displaced_entry", beat=beat, offset_seconds=round(offset, 3)))
+    return findings
