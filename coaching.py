@@ -58,29 +58,31 @@ def coach(report, history, use_model):
     previous = history[0].get("goal") if history else None
     cue = dict(start=report["start"], end=report["end"], mode="Analysis rules", goal=previous)
     if not report["trusted"] or report["ambiguous"]:
-        title, detail = {
-            "unusable": ("Try a clearer recording", "Move closer to the microphone and sing the line again."),
-            "ambiguous": ("Which repeat did you sing?", "Listen to the matches and choose your line."),
-        }.get(report.get("status"), ("I couldn't place this line", "Listen to the reference and try adding a few words on either side."))
-        return dict(cue, kind="uncertain", title=title, detail=detail)
+        cue_id, title, detail = {
+            "unusable": ("recording", "Try a clearer recording", "Move closer to the microphone and sing the line again."),
+            "ambiguous": ("repeat", "Which repeat did you sing?", "Listen to the matches and choose your line."),
+        }.get(report.get("status"), ("unplaced", "I couldn't place this line", "Listen to the reference and try adding a few words on either side."))
+        return dict(cue, kind="uncertain", cue_id=cue_id, title=title, detail=detail)
 
     if previous:
         cue.update(start=previous["start"], end=previous["end"])
         outcome = evaluate(previous, report)
         if outcome == "unknown":
-            return dict(cue, kind="retry", title="Include the marked part",
+            return dict(cue, kind="retry", cue_id="include", title="Include the marked part",
                         detail="I couldn't check the last exercise. Sing through the marked part with a little of the line on either side.")
         if outcome == "resolved":
-            return dict(cue, kind="clear", goal=None, title="Connect it to the next phrase",
+            return dict(cue, kind="clear", cue_id="connect", progress_id="reached" if previous["kind"] == "pitch" else "moved",
+                        goal=None, title="Connect it to the next phrase",
                         detail="That part came through. Sing the longer line at your own pace.",
                         progress="You reached the note." if previous["kind"] == "pitch" else "You made the move between notes.")
         item = previous["finding"]
         if outcome == "closer":
             cue["progress"] = "You're closer to the note. Keep that movement."
+            cue["progress_id"] = "closer"
     elif report["findings"]:
         item = min(report["findings"], key=lambda f: ("pitch", "transition", "rhythm").index(f["kind"]))
     else:
-        return dict(cue, kind="clear", title="Sing on through the phrase",
+        return dict(cue, kind="clear", cue_id="continue", title="Sing on through the phrase",
                     detail="Keep your own tempo and connect this passage to the surrounding line.")
 
     kind = item["kind"]
@@ -98,14 +100,15 @@ def coach(report, history, use_model):
     if kind == "pitch":
         # Direction from the latest take may have flipped across the target.
         signed = item["cents"] if not previous else report["probe"].get("signed_cents")
-        title = "Match the marked note" if signed is None else (
-            "Land a little lower" if signed > 0 else "Land a little higher")
+        cue_id, title = ("match", "Match the marked note") if signed is None else (
+            ("lower", "Land a little lower") if signed > 0 else ("higher", "Land a little higher"))
     elif kind == "transition":
-        title = "Follow the rise" if item["direction"] == "up" else "Follow the fall"
+        cue_id, title = ("rise", "Follow the rise") if item["direction"] == "up" else ("fall", "Follow the fall")
     else:
-        title = "Listen to the spacing between phrases"
+        cue_id, title = "spacing", "Listen to the spacing between phrases"
     if kind != "rhythm":
         cue["goal"] = dict(kind=kind, start=item["start"], end=item["end"], finding=item,
                            drill=drill, error=report["probe"]["median_cents"] if previous and kind == "pitch"
                            else abs(item.get("cents", 0)))
-    return dict(cue, start=item["start"], end=item["end"], kind=kind, title=title, detail=drills[drill])
+    return dict(cue, start=item["start"], end=item["end"], kind=kind,
+                cue_id=cue_id, drill_id=f"{kind}-{drill}", title=title, detail=drills[drill])

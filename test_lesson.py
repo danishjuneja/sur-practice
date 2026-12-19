@@ -18,9 +18,13 @@ class LessonTests(unittest.TestCase):
         closer = coach(report(end=12., probe=dict(coverage=.9, median_cents=75)), [self.first], False)
         self.assertEqual(closer["goal"]["error"], 75)
         self.assertEqual(closer["detail"], self.first["detail"])
+        self.assertEqual(closer["drill_id"], self.first["drill_id"])
+        self.assertEqual(closer["progress_id"], "closer")
         self.assertIn("closer", closer["progress"])
         clear = coach(report(end=14., probe=dict(coverage=.95, median_cents=20)), [closer], False)
         self.assertEqual(clear["kind"], "clear")
+        self.assertEqual(clear["cue_id"], "connect")
+        self.assertEqual(clear["progress_id"], "reached")
         self.assertIsNone(clear["goal"])
         self.assertEqual(clear["start"], 3.)
 
@@ -38,6 +42,8 @@ class LessonTests(unittest.TestCase):
             choose.assert_not_called()
         self.assertNotEqual(retry["detail"], self.first["detail"])
         self.assertIn("lower", retry["title"])
+        self.assertEqual(retry["cue_id"], "lower")
+        self.assertNotEqual(retry["drill_id"], self.first["drill_id"])
 
     def test_model_timeout_preserves_priority(self):
         rhythm = dict(kind="rhythm", start=2., end=4., spacing="wider")

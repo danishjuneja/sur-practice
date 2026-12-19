@@ -1,9 +1,14 @@
 export type Song = { id: string; title: string; duration: number; source: string };
 export type Passage = [start: number, end: number];
 export type Candidate = { start: number; end: number };
+export type Cue = {
+  title: string; detail: string; kind: string; start: number; end: number;
+  context?: Passage; mode?: string; progress?: string;
+  cue_id?: string; drill_id?: string; progress_id?: string;
+};
 export type Attempt = {
   id: string;
-  cue: { title: string; detail: string; kind: string; start: number; end: number; context?: Passage; mode?: string; progress?: string };
+  cue: Cue;
   report: { status?: string; candidates?: Candidate[]; median_cents?: number };
   shift: number;
   practice: Passage;

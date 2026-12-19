@@ -47,6 +47,10 @@ h1 { font-size: clamp(2.2rem, 4vw, 3.45rem); line-height: 1.06; letter-spacing: 
 .cue .eyebrow { color: var(--rust); margin-bottom: 8px; }
 .cue h2 { font-size: clamp(1.54rem, 2.8vw, 2.05rem); }
 .cue-detail { margin: 7px 0 16px; color: #5e4e40; font-size: .95rem; line-height: 1.5; }
+.cue-options { margin: 0 0 12px; }
+.cue-options label { display: flex; align-items: center; gap: 8px; font-size: .83rem; }
+.cue-options select { min-height: 40px; border: 1px solid #c6b6a2; border-radius: 8px; padding: 6px 9px; color: var(--ink); background: var(--paper); }
+.speech-status:empty { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .primary, .secondary, .upload { min-height: 40px; border: 1px solid transparent; padding: 8px 13px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; font-size: .83rem; }
 .primary { color: white; background: var(--rust); }
