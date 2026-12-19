@@ -1,6 +1,7 @@
 """Local reference preparation and evidence for the coaching agents."""
 import os
 import subprocess
+import warnings
 from functools import lru_cache
 from pathlib import Path
 
@@ -105,19 +106,47 @@ def practice_context(reference, start, end, duration, advance=False):
     return [round(float(edges[left]), 2), round(float(edges[right]), 2)]
 
 
-def align(reference, take, shift, start, end):
-    offset = round(start / DT)
-    target = reference[offset:round(end / DT) + 1]
+def probe_alignment(reference, take, matched, probe):
+    """Measure a prior goal only when this take covers its reference evidence."""
+    left = max(0, round(probe["start"] / DT))
+    right = min(len(reference), round(probe["end"] / DT))
+    voiced = np.flatnonzero(np.isfinite(reference[left:right])) + left
+    valid = np.isfinite(take) & np.isin(matched, voiced)
+    covered = np.unique(matched[valid])
+    if len(voiced) < 12 or len(covered) / len(voiced) < .6:
+        return None
+    coverage = round(len(covered) / len(voiced), 2)
+    if probe["kind"] == "pitch":
+        cents = (take[valid] - reference[matched[valid]]) * 100
+        return dict(coverage=coverage, median_cents=round(float(np.median(np.abs(cents)))),
+                    signed_cents=round(float(np.median(cents))))
+    if probe["kind"] == "transition":
+        edge_size = max(5, len(voiced) // 4)
+        first = valid & (matched <= voiced[edge_size - 1])
+        last = valid & (matched >= voiced[-edge_size])
+        if len(np.unique(matched[first])) < 3 or len(np.unique(matched[last])) < 3:
+            return None
+        ref_move = np.median(reference[voiced[-edge_size:]]) - np.median(reference[voiced[:edge_size]])
+        take_move = np.median(take[last]) - np.median(take[first])
+        if abs(ref_move) >= 1.5:
+            return dict(coverage=coverage, movement_ok=bool(.45 <= take_move / ref_move <= 1.75))
+    return None
+
+
+def align(reference, take, shift, start, end, *, choice=None, probe=None):
+    """Search the full reference. The practice region orders closely tied choices."""
+    target = reference
     take = take - shift
     rv, tv = np.flatnonzero(np.isfinite(target)), np.flatnonzero(np.isfinite(take))
+    report = dict(start=start, end=end, trusted=False, ambiguous=False, findings=[],
+                  median_cents=None, status="unusable", candidates=[], probe=None)
     if len(rv) < 18 or len(tv) < 18:
-        raise ValueError("Select a passage with more audible singing.")
+        return report
     # Coarse subsequence alignment bounds CPU and memory even for full tracks.
     # Retain the original 20 ms contours for the measurements below.
     stride = max(2, int(np.ceil(max(len(take), len(target)) / 1800)))
     def grid(arr):
         padded = np.pad(arr, (0, (-len(arr)) % stride), constant_values=np.nan)
-        import warnings
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             return np.nanmedian(padded.reshape(-1, stride), axis=1)
@@ -127,27 +156,64 @@ def align(reference, take, shift, start, end):
     cost = np.minimum(cost, 7)
     cost[np.isnan(a)[:, None] ^ np.isnan(b)] = 4
     cost[np.isnan(a)[:, None] & np.isnan(b)] = 0.2
-    accum, path = librosa.sequence.dtw(C=cost, subseq=True, weights_add=np.array([0., 0.65, 0.65]))
-    if len(a) > len(b):
-        path = path[:, ::-1]  # librosa restores orientation for tall subsequence matrices
-    path = path[::-1]
-    ai, first = np.unique(path[:, 0], return_index=True)
-    bj = np.array([np.median(g) for g in np.split(path[:, 1], first[1:])])
+    accum, steps = librosa.sequence.dtw(C=cost, subseq=True, backtrack=False, return_steps=True,
+                                        weights_add=np.array([0., 0.65, 0.65]))
     sample_idx = np.arange(lo, hi)
-    matched = np.rint(np.interp(sample_idx, lo + ai * stride, bj * stride)).astype(int).clip(0, len(target) - 1)
+    scores = accum[-1] / len(a)
+    # A local minimum represents one plausible ending. Inspect the lowest-cost
+    # ones and discard nearby variants with substantially overlapping passages.
+    minima = np.flatnonzero((scores <= np.r_[np.inf, scores[:-1]]) &
+                            (scores < np.r_[scores[1:], np.inf]))
+    ranked = sorted(minima, key=lambda index: scores[index])
+    matches = []
+    for endpoint in ranked[:32]:
+        if matches and scores[endpoint] > matches[0][0] + .12:
+            break
+        path = librosa.sequence.dtw_backtracking(steps, subseq=True, start=endpoint)[::-1]
+        ai, first = np.unique(path[:, 0], return_index=True)
+        bj = np.array([np.median(g) for g in np.split(path[:, 1], first[1:])])
+        matched = np.rint(np.interp(sample_idx, lo + ai * stride, bj * stride)).astype(int)
+        matched = matched.clip(0, len(target) - 1)
+        left, right = matched[0], matched[-1] + 1
+        span = (right - left) / len(sample_idx)
+        if not .45 <= span <= 2.2:
+            continue
+        if any(min(right, old[-1] + 1) - max(left, old[0]) >=
+               .5 * min(right - left, old[-1] + 1 - old[0]) for _, _, old, _ in matches):
+            continue
+        delta = (take[sample_idx] - target[matched]) * 100
+        usable = np.isfinite(delta)
+        if usable.sum() < 20 or usable.sum() / len(tv) < .6:
+            continue
+        median = float(np.median(np.abs(delta[usable])))
+        if median >= 300:
+            continue
+        passage = dict(start=round(left * DT, 2), end=round(right * DT, 2))
+        matches.append((scores[endpoint], passage, matched, median))
+
+    report["status"] = "unmatched"
+    if not matches:
+        return report
+    matches.sort(key=lambda item: max(0, start - item[1]["end"], item[1]["start"] - end))
+    if choice is None and len(matches) > 1:
+        report.update(matches[0][1], status="ambiguous", ambiguous=True, trusted=True,
+                      candidates=[item[1] for item in matches[:4]], median_cents=round(matches[0][3]))
+        return report
+    if choice is not None:
+        selected = next((item for item in matches if item[1] == choice), None)
+        if selected is None:
+            raise ValueError("Choose one of the suggested passages.")
+    else:
+        selected = matches[0]
+    _, passage, matched, median = selected
     delta = (take[sample_idx] - target[matched]) * 100
-    usable = np.isfinite(delta)
-    span = (matched[-1] - matched[0] + 1) / (hi - lo)
-    # A second disjoint finish with similar cost can indicate a repeated refrain.
-    best_end = int(path[-1, 1])
-    others = np.abs(np.arange(len(b)) - best_end) > max(5, len(a) // 2)
-    ambiguous = others.any() and np.min(accum[-1, others]) <= accum[-1, best_end] + 0.12 * len(a)
-    trusted = bool(usable.sum() >= 20 and usable.sum() / len(tv) >= 0.6 and
-                   0.45 <= span <= 2.2 and np.nanmedian(np.abs(delta)) < 300)
+    report.update(passage, status="matched", trusted=True, median_cents=round(median))
+    if probe is not None:
+        report["probe"] = probe_alignment(target, take[sample_idx], matched, probe)
     findings = []
     def evidence(kind, i, j, **details):
-        return dict(kind=kind, start=round(max(start, (offset + matched[i]) * DT), 2),
-                    end=round(min(end, (offset + matched[j]) * DT + DT), 2), **details)
+        return dict(kind=kind, start=round(matched[i] * DT, 2),
+                    end=round((matched[j] + 1) * DT, 2), **details)
     for i in range(0, len(delta) - 19, 10):
         j = i + 19
         err = delta[i:j + 1]
@@ -155,6 +221,8 @@ def align(reference, take, shift, start, end):
             continue
         median = float(np.nanmedian(err))
         pitches = target[matched[i:j + 1]][np.isfinite(err)]
+        if np.isfinite(target[matched[i]:matched[j] + 1]).sum() < 12:
+            continue
         steady = np.ptp(np.percentile(pitches, [10, 90])) <= .65
         if steady and abs(median) >= 55 and np.nanmedian(np.abs(err - median)) < 50:
             findings.append(evidence("pitch", i, j, cents=round(median)))
@@ -191,6 +259,5 @@ def align(reference, take, shift, start, end):
         if any(x["kind"] == item["kind"] and abs(x["start"] - item["start"]) < 0.65 for x in distinct):
             continue
         distinct.append(item)
-    return dict(start=round(max(start,(offset + matched[0]) * DT), 2), end=round(min(end, (offset + matched[-1]+1)*DT), 2),
-                trusted=trusted, ambiguous=bool(ambiguous), findings=distinct[:8] if trusted and not ambiguous else [],
-                median_cents=round(float(np.nanmedian(np.abs(delta)))) if usable.any() else None)
+    report["findings"] = distinct[:8]
+    return report
