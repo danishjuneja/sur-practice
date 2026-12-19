@@ -1,10 +1,10 @@
-# Sur practice · Day 1 work queue
+﻿# Sur practice · Day 1 work queue
 
 Local pilot in progress. See [the plan](plan.md) for the design.
 
 ## First milestone
 
-- [ ] **1. Establish a baseline.** Capture expected outcomes for a correct short take, an off-pitch take, a repeated phrase, and a longer slower take. **Verify:** Record the current results on the existing reference and a second song without custom setup. Run the existing Python suite.
+- [x] **1. Establish a baseline.** See [baseline](baseline.md) for the synthetic second melody and remaining live checks. Capture expected outcomes for a correct short take, an off-pitch take, a repeated phrase, and a longer slower take. **Verify:** Record the current results on the existing reference and a second song without custom setup. Run the existing Python suite.
 - [ ] **1b. Move to FastAPI.** Preserve saved sessions and audio seeking. Bound CPU work and time the analysis stages.
 - [ ] **2. Locate the passage and handle uncertainty.** Use melody plus pause and phrasing evidence, with the prior practice region as a hint. **Verify:** Two plausible repeats give a choice, a longer take can match past the selected region, and clear off-pitch audio gets different guidance from unusable audio. Depends on 1.
 - [ ] **3. Port the practice screen to Next.js.** Use one active cue, **Record again**, and collapsed history. **Verify:** Existing audio and history load, upload and microphone takes work, replay seeks within a passage, and refresh restores the song. Keep the current studio usable until these checks pass. Depends on 2 for the new matching states.
@@ -21,3 +21,4 @@ Local pilot in progress. See [the plan](plan.md) for the design.
 ## Architecture docs follow-up
 
 - [ ] After the architecture changes, keep a docs refresh pending until the user asks for it. Update `README.md` and `docs/architecture.excalidraw` together, then re-export `docs/architecture.svg`.
+
