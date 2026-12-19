@@ -20,4 +20,4 @@ Local pilot built. Next checkpoint requires singer review and a second film song
 
 ## Architecture docs follow-up
 
-- [ ] After the architecture changes, keep a docs refresh pending until the user asks for it. Update `README.md` and `docs/architecture.excalidraw` together, then re-export `docs/architecture.svg`.
+- [x] Refresh the README and editable Excalidraw scene for the Next.js and FastAPI pilot, then export the SVG.

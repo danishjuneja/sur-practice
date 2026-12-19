@@ -1,14 +1,14 @@
 # Sur practice
 
-> **Work in Progress** — Sur is an early pilot. Feedback and practice flows are still evolving.
+> **Work in Progress** — This local pilot focuses on Hindi film songs. Feedback is still being tested with singers.
 
-Sur is a local singing tutor for practicing a song one phrase at a time. Upload a reference, sing a take in a comfortable key, and get one passage to work on. When you return to the song, Sur restores your latest cue, key settings, and practice range.
+Pick a song, sing a line in a comfortable key, and get one thing to work on. Sur finds the passage in the reference, lets you hear the marked part, and checks pitch or movement goals again on your next take. You can slow down or sing more of the line without matching the original clip length.
 
-The pilot is designed around Hindi film songs. Each new song starts from its audio reference. You can try an unfamiliar song without preparing lyrics, a score, or song-specific teaching rules.
+## Run the studio
 
-## Quick start
+Use Python 3.13, Node.js 24 and npm. Run these PowerShell commands from the repository root. A clean solo reference is enough to start. FFmpeg comes with `imageio-ffmpeg`.
 
-Use Python 3.13. From the repository root on Windows:
+**Terminal 1 · FastAPI**
 
 ```powershell
 py -3.13 -m venv .venv
@@ -16,62 +16,62 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-Open the [practice studio](http://127.0.0.1:8765). On a machine with the virtual environment already set up, only the last command is needed. FFmpeg is provided by `imageio-ffmpeg`. A solo reference and the built-in coaching rules are enough for a first session.
+**Terminal 2 · Next.js**
 
-1. **Add a reference.** Give the song a name and upload a clean vocal recording. The studio prepares the pitch contour once and shows it above the audio player.
-2. **Sing a take.** Listen on headphones, then record with the microphone or upload a solo take. A single phrase is enough. If you transpose, choose the key offset or enter both Sa frequencies. Playback stays in the reference key.
-3. **Analyze and retry.** Sur locates the passage and offers a cue. Use **Practice the line** to hear it in context. If the same melody occurs twice, select the intended section to help Sur identify which rendition you sang.
-4. **Return to the song.** Replay earlier takes and continue from the saved passage. After a clear take, **Continue in context** includes more of the surrounding line. The practice window follows pauses in the reference.
+```powershell
+npm --prefix web ci
+npm --prefix web run build
+npm --prefix web start
+```
+
+Open the [practice studio](http://127.0.0.1:3000). Keep both terminals running. On later visits, run the last command in each block. Rebuild after frontend changes. For development, use `npm --prefix web run dev` instead of the build and start commands.
+
+The API defaults to port 8765 and still serves the original studio at its root. If that port is occupied, set `$env:SUR_PORT = "8766"` in terminal 1 and `$env:SUR_API_ORIGIN = "http://127.0.0.1:8766"` in terminal 2 before starting the servers. Use one studio at a time with the same library.
+
+## Practice a song
+
+1. **Add reference** — Upload a solo vocal. Keep pauses and repeated lines intact. Sur prepares the pitch contour once. You can use a new song without lyrics, a score, or custom rules.
+2. **Listen** — Use headphones. If you sing in a different key, open **Passage and key settings** and enter a semitone offset or both Sa frequencies. The Sa pair takes precedence. Playback stays in the original key.
+3. **Record take** — Stop recording to start analysis automatically. For an uploaded take, select **Analyze take**. If a line repeats, listen to the candidates and choose **Use passage**. Sur resolves the saved take in place.
+4. **Record again** — Listen to the marked note or movement and try the exercise. If the goal persists, Sur can change the drill. Once the goal is met, sing it in a longer phrase.
+5. **Return to the song** — The studio restores the latest cue, passage and key settings. Expand **History** for earlier recordings and measurements.
+
+Choose English or Hindi under **Cue language**. **Play cue** and **Replay cue** use an on-device browser voice when available. Playback starts only when requested. Older cues without translation identifiers stay in English.
 
 ## Architecture
 
-![Sur practice data flow from reference upload through audio analysis, local coaching, saved history and retry](docs/architecture.svg)
+![Next.js sends recordings to FastAPI. The engine compares cached contours, checks the saved goal and returns a cue or a choice of passages.](docs/architecture.svg)
 
-[Open the diagram at full size](docs/architecture.svg) · [Editable Excalidraw scene](docs/architecture.excalidraw) — download the scene and open it in Excalidraw to edit the labels and connections.
+[Full-size diagram](docs/architecture.svg) · [Editable Excalidraw scene](docs/architecture.excalidraw)
 
-| Stage | What happens |
+| Component | Responsibility |
 | --- | --- |
-| Prepare audio | FFmpeg decodes the recording. For a mixed reference, a local UVR model estimates the accompaniment and the engine subtracts it. librosa pYIN estimates vocal pitch every 20 ms. |
-| Find the passage | The engine applies the requested transposition and uses subsequence dynamic time warping to match the take within the selected reference range. |
-| Measure differences | Python checks steady pitch landings, pitch movements that fall short of the reference, and spacing between vocal entries relative to the singer’s own pace. A uniformly slower rendition can still match. |
-| Choose a cue | A clear comparison advances the practice window. An uncertain match asks for a narrower section. When there are findings, the optional diagnostic model call selects one, then the teacher call chooses between two predefined drills for it. |
-| Remember the session | Each saved attempt includes the measured report, selected cue, key, and practice range. The model sees up to three recent cues from this song. Progress compares median pitch difference against a recent take covering a similar passage in the same key. |
+| [Next.js studio](web/app/page.tsx) | Captures and replays audio. A [same-origin proxy](web/app/proxy.ts) forwards uploads and byte-range requests for seeking. |
+| [FastAPI and Uvicorn](app.py) | Validate local requests, run blocking audio work in a worker thread, and save each result. One audio analysis runs at a time. A competing analysis gets HTTP 429 and can be retried. |
+| [Audio engine](analysis_engine.py) | FFmpeg decodes audio. librosa pYIN estimates pitch every 20 ms. Subsequence dynamic time warping compares the transposed contour and pauses across the full reference. The selected range helps order close matches. |
+| [Rhythm checks](rhythm.py) | Compare spacing at the singer’s own pace only after the passage is resolved, with at least 60% voiced reference coverage and three reliable intervals between adjacent vocal entries. |
+| [Lesson logic](coaching.py) | Prioritizes pitch, then movement, then spacing. Rechecks the active pitch or movement goal using local evidence. Missing coverage leaves it unverified. Changing the effective offset by 0.1 semitone or more starts a fresh comparison. |
+| [Song memory](app.py) | SQLite stores each take’s report, cue, goal, key settings and practice range. The next comparison reads the latest saved state for that song. |
 
-Pitch tracking, alignment, thresholds, and practice windows use fixed algorithms. Both coaching roles use the same local language model with different prompts. Its choices are bounded to the measured findings and available drills. The app labels rules-based feedback when model coaching is disabled or unavailable.
+Pitch measurements, matching, progress checks and drill changes use fixed rules. With **Use local AI coach if available** enabled, a new finding can trigger one local Ollama call to choose between two exercises. Only the finding and exercise options go to the model. The rules still work if the model is busy, unavailable or times out.
 
-## Optional setup
+## Optional setup and storage
 
-**Full-song references.** Select **Full song with instruments** when uploading a mixed recording. Install the `UVR-MDX-NET-Inst_HQ_3.onnx` checkpoint and point `SUR_MDX_MODEL` at the file. Windows installations of Ultimate Vocal Remover are also checked at the app’s default model path. Listen to the prepared vocal before relying on it; backing singers and instrumental bleed can distort the pitch contour.
+- **Full mix** requires the UVR checkpoint `UVR-MDX-NET-Inst_HQ_3.onnx`. Set `SUR_MDX_MODEL` to its path or use the default Ultimate Vocal Remover installation on Windows. Listen to the estimated vocal before practicing. Backing voices and instruments can distort the contour.
+- **Local AI** uses Ollama at `127.0.0.1:11434`. Install the default model with `ollama pull qwen2:7b` or set `SUR_MODEL` to another installed model. Model use is off by default.
+- **Library** defaults to the Git-ignored `data/` directory. Set `SUR_DATA` on the Python server to move it. Stop the server and copy the whole directory for a backup. It contains `practice.sqlite` and each recording’s `voice.wav` and `pitch.npy`. Sur removes the original uploaded file after preparation.
+- **Limits** are one second to six minutes per recording and 64 MiB per request, including form data. This is a single-user, loopback-only pilot.
 
-**Local coaching agents.** With Ollama running locally, install the default model with `ollama pull qwen2:7b` and leave **Use local coaching agents** enabled. Ollama receives numerical findings and cue history. Audio stays on disk.
-
-| Setting | Default | Purpose |
-| --- | --- | --- |
-| `SUR_DATA` | `data/` next to `app.py` | Root for the practice library |
-| `SUR_PORT` | `8765` | Loopback HTTP port |
-| `SUR_MODEL` | `qwen2:7b` | Installed Ollama chat model at `127.0.0.1:11434` |
-| `SUR_MDX_MODEL` | Windows UVR installation path | Path to the supported separation checkpoint |
-
-## Storage and pilot limits
-
-Sur runs as a single-user Flask application served by Waitress on loopback. The app accepts audio from one second to six minutes, with a 64 MiB request limit. One analysis runs at a time; a simultaneous upload receives HTTP 429 and can be retried after the current one finishes.
-
-The local `data/` directory is excluded from Git. `practice.sqlite` holds song metadata and attempt records. Each reference or take has an asset folder containing `voice.wav` for replay and `pitch.npy` for analysis. The original upload is removed after preparation. To back up a practice library, stop the app and copy the whole data directory.
-
-Feedback is tied to timestamps. Lyric recognition, named ornament grading, and absolute beat tracking are outside the current pilot. “Clear” means the implemented checks found no reliable correction. Whether a meend or murki suits the song still needs a singer’s judgment.
-
-## Code and verification
-
-| File | Responsibility |
-| --- | --- |
-| [app.py](app.py) | HTTP endpoints, upload lifecycle, persistence, and practice progress |
-| [analysis_engine.py](analysis_engine.py) | Decoding, vocal separation, pitch tracking, alignment, and phrase boundaries |
-| [coaching.py](coaching.py) | Diagnostic and teacher selection, with rules-based fallbacks |
-| [static/studio.js](static/studio.js) | Microphone capture, playback, retries, and song history |
-| [test_pilot.py](test_pilot.py) | Generated-audio and pitch-contour regression tests |
+## Verification and open questions
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest -v test_pilot
+.\.venv\Scripts\python.exe -m unittest discover -v
+npm --prefix web run typecheck
+.\.venv\Scripts\python.exe check_retrieval.py
 ```
 
-The suite covers transposition, repeated passages, tempo changes, local rhythm deviations, phrase context, and saved feedback. These tests verify the pipeline’s behavior. Teaching effectiveness needs evaluation on learner recordings.
+The [retrieval check](check_retrieval.py) searches each saved reference for excerpts of its own contour at two speeds. It leaves history untouched. A hit can include the correct passage among several choices. Evaluating a different singer and deciding whether a cue helps require separate learner takes.
+
+Live coaching measures relative spacing. The [offline timing prototype](rhythm.py) needs a shared cue and annotated entries to test early, late or skipped entries. [Hindi lyric matching](tasks/lyrics.md) awaits labeled comparisons. Sur does not grade named ornaments or decide whether a variation suits a raga.
+
+[Ten-song pilot](tasks/songs.md) · [Baseline checks](tasks/baseline.md) · [Work queue](tasks/todo.md)
